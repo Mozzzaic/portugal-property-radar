@@ -1,0 +1,87 @@
+name: Portugal Property Radar
+
+on:
+  schedule:
+    - cron: '0 8 * * *'    # 10h heure française (été) — run quotidien
+    - cron: '0 10 * * *'   # 12h heure française (été) — run quotidien
+    - cron: '0 9 * * 0'    # 11h heure française le dimanche — digest hebdomadaire
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Mode de lancement'
+        required: false
+        default: 'daily'
+        type: choice
+        options:
+          - daily
+          - weekly
+          - dry-run
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write   # nécessaire pour committer seen-listings.json
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build TypeScript
+        run: npm run build
+
+      # Détermine le mode selon le cron qui a déclenché ou l'input manuel
+      - name: Determine run mode
+        id: mode
+        run: |
+          INPUT_MODE="${{ github.event.inputs.mode }}"
+          # Le dimanche (day=0) et cron 0 9 * * 0 → weekly
+          DAY=$(date +%u)  # 7 = dimanche (ISO)
+          HOUR=$(date +%H)
+          if [ "$INPUT_MODE" = "weekly" ]; then
+            echo "mode=weekly" >> $GITHUB_OUTPUT
+          elif [ "$INPUT_MODE" = "dry-run" ]; then
+            echo "mode=dry-run" >> $GITHUB_OUTPUT
+          elif [ "$DAY" = "7" ] && [ "$HOUR" = "09" ]; then
+            echo "mode=weekly" >> $GITHUB_OUTPUT
+          else
+            echo "mode=daily" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run radar (daily)
+        if: steps.mode.outputs.mode == 'daily'
+        env:
+          EMAIL_USER: ${{ secrets.EMAIL_USER }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+        run: node dist/index.js
+
+      - name: Run radar (weekly digest)
+        if: steps.mode.outputs.mode == 'weekly'
+        env:
+          EMAIL_USER: ${{ secrets.EMAIL_USER }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+        run: node dist/index.js --weekly
+
+      - name: Run radar (dry-run)
+        if: steps.mode.outputs.mode == 'dry-run'
+        run: node dist/index.js --dry-run
+
+      - name: Commit updated data files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/seen-listings.json data/weekly-listings.json
+          git diff --cached --quiet || git commit -m "chore: update radar data [skip ci]"
+          git push
