@@ -64,14 +64,14 @@ jobs:
         if: steps.mode.outputs.mode == 'daily'
         env:
           EMAIL_USER: ${{ secrets.EMAIL_USER }}
-          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASSWORD }}
         run: node dist/index.js
 
       - name: Run radar (weekly digest)
         if: steps.mode.outputs.mode == 'weekly'
         env:
           EMAIL_USER: ${{ secrets.EMAIL_USER }}
-          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASSWORD }}
         run: node dist/index.js --weekly
 
       - name: Run radar (dry-run)
